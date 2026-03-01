@@ -1,4 +1,12 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
+import { auth, db } from "../firebase/config";
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+} from "firebase/auth";
+import { doc, setDoc, getDoc } from "firebase/firestore";
 
 // ── Types ──────────────────────────────────────────────────
 export type UserRole = "admin" | "doctor" | "receptionist" | "patient";
@@ -20,78 +28,148 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-// ── Demo users (pre-seeded for hackathon demo) ─────────────
-const DEMO_USERS = [
-  { uid: "u1", email: "admin@clinic.com", password: "admin123", name: "Dr. Admin", role: "admin" as UserRole },
-  { uid: "u2", email: "doctor@clinic.com", password: "doctor123", name: "Dr. Sarah Wilson", role: "doctor" as UserRole },
-  { uid: "u3", email: "receptionist@clinic.com", password: "rec123", name: "Emily Johnson", role: "receptionist" as UserRole },
-  { uid: "u4", email: "patient@clinic.com", password: "patient123", name: "John Smith", role: "patient" as UserRole },
-];
+// ── Helper: fetch role from Firestore ──────────────────────
+async function fetchUserProfile(uid: string, email: string): Promise<AppUser> {
+  const userDoc = await getDoc(doc(db, "users", uid));
+  if (userDoc.exists()) {
+    const d = userDoc.data();
+    return {
+      uid,
+      email,
+      name: d.name || email.split("@")[0],
+      role: (d.role as UserRole) || "patient",
+    };
+  }
+  // Firestore doc missing – should not happen if signup worked
+  return { uid, email, name: email.split("@")[0], role: "patient" };
+}
 
 // ── Provider ───────────────────────────────────────────────
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
+  // Flag: when login/signup sets user directly, skip the onAuthStateChanged handler
+  const skipNextAuthChange = useRef(false);
 
-  // Restore session on mount
+  // Listen to Firebase Auth state — used ONLY for session restore on page refresh
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("clinicflow_user");
-      if (saved) setUser(JSON.parse(saved));
-    } catch {
-      /* ignore corrupted storage */
-    }
-    setLoading(false);
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      // If login/signup already set the user, skip this callback
+      if (skipNextAuthChange.current) {
+        skipNextAuthChange.current = false;
+        setLoading(false);
+        return;
+      }
+
+      if (firebaseUser) {
+        try {
+          const profile = await fetchUserProfile(
+            firebaseUser.uid,
+            firebaseUser.email || ""
+          );
+          setUser(profile);
+        } catch (error) {
+          console.error("Error fetching user profile:", error);
+          setUser({
+            uid: firebaseUser.uid,
+            email: firebaseUser.email || "",
+            name: firebaseUser.email?.split("@")[0] || "",
+            role: "patient",
+          });
+        }
+      } else {
+        setUser(null);
+      }
+      setLoading(false);
+    });
+    return () => unsubscribe();
   }, []);
 
   // ── Login ────────────────────────────────────────────────
   const login = async (email: string, password: string) => {
-    // 1. Check built-in demo users
-    const demo = DEMO_USERS.find((u) => u.email === email && u.password === password);
-    if (demo) {
-      const data: AppUser = { uid: demo.uid, email: demo.email, name: demo.name, role: demo.role };
-      setUser(data);
-      localStorage.setItem("clinicflow_user", JSON.stringify(data));
-      return;
-    }
+    try {
+      // Tell onAuthStateChanged to skip — we'll set user ourselves
+      skipNextAuthChange.current = true;
 
-    // 2. Check custom registered users
-    const custom: any[] = JSON.parse(localStorage.getItem("clinicflow_custom_users") || "[]");
-    const found = custom.find((u) => u.email === email && u.password === password);
-    if (found) {
-      const data: AppUser = { uid: found.uid, email: found.email, name: found.name, role: found.role };
-      setUser(data);
-      localStorage.setItem("clinicflow_user", JSON.stringify(data));
-      return;
-    }
+      const cred = await signInWithEmailAndPassword(auth, email, password);
 
-    throw new Error("Invalid email or password. Please try again.");
+      // Fetch role directly from Firestore BEFORE navigating
+      const profile = await fetchUserProfile(
+        cred.user.uid,
+        cred.user.email || ""
+      );
+      setUser(profile);
+      setLoading(false);
+    } catch (error: any) {
+      skipNextAuthChange.current = false;
+      const code = error.code;
+      const msg = error.message || "";
+      if (
+        code === "auth/user-not-found" ||
+        code === "auth/wrong-password" ||
+        code === "auth/invalid-credential"
+      ) {
+        throw new Error("Invalid email or password. Please try again.");
+      } else if (code === "auth/too-many-requests") {
+        throw new Error("Too many failed attempts. Please try again later.");
+      } else if (code === "auth/invalid-email") {
+        throw new Error("Invalid email address format.");
+      } else if (
+        msg.includes("Missing or insufficient permissions") ||
+        code === "permission-denied"
+      ) {
+        throw new Error(
+          "Firestore permissions error. Please update your Firestore Security Rules in Firebase Console to allow authenticated reads/writes."
+        );
+      } else {
+        throw new Error(error.message || "Login failed. Please try again.");
+      }
+    }
   };
 
   // ── Signup ───────────────────────────────────────────────
   const signup = async (email: string, password: string, name: string, role: UserRole) => {
-    if (DEMO_USERS.find((u) => u.email === email)) {
-      throw new Error("This email is already registered.");
+    try {
+      // Tell onAuthStateChanged to skip — we'll set user ourselves
+      skipNextAuthChange.current = true;
+
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+
+      // Write role to Firestore FIRST
+      await setDoc(doc(db, "users", cred.user.uid), {
+        email,
+        name,
+        role,
+        createdAt: new Date().toISOString().split("T")[0],
+      });
+
+      // Set user state directly with the correct role
+      setUser({
+        uid: cred.user.uid,
+        email,
+        name,
+        role,
+      });
+      setLoading(false);
+    } catch (error: any) {
+      skipNextAuthChange.current = false;
+      const code = error.code;
+      if (code === "auth/email-already-in-use") {
+        throw new Error("This email is already registered.");
+      } else if (code === "auth/weak-password") {
+        throw new Error("Password must be at least 6 characters.");
+      } else if (code === "auth/invalid-email") {
+        throw new Error("Invalid email address format.");
+      } else {
+        throw new Error(error.message || "Signup failed. Please try again.");
+      }
     }
-
-    const custom: any[] = JSON.parse(localStorage.getItem("clinicflow_custom_users") || "[]");
-    if (custom.find((u: any) => u.email === email)) {
-      throw new Error("This email is already registered.");
-    }
-
-    const newUser = { uid: `cu_${Date.now()}`, email, password, name, role };
-    custom.push(newUser);
-    localStorage.setItem("clinicflow_custom_users", JSON.stringify(custom));
-
-    const data: AppUser = { uid: newUser.uid, email, name, role };
-    setUser(data);
-    localStorage.setItem("clinicflow_user", JSON.stringify(data));
   };
 
   // ── Logout ───────────────────────────────────────────────
   const logout = () => {
     setUser(null);
-    localStorage.removeItem("clinicflow_user");
+    signOut(auth);
   };
 
   return (

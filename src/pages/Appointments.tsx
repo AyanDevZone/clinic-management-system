@@ -21,17 +21,20 @@ const STATUSES: Appointment["status"][] = ["Pending", "Confirmed", "Completed", 
 
 export default function Appointments() {
   const { user } = useAuth();
-  const { appointments, addAppointment, updateAppointment, patients } = useData();
+  const { appointments, addAppointment, updateAppointment, patients, allUsers } = useData();
   const [showModal, setShowModal] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>("All");
 
   const today = new Date().toISOString().split("T")[0];
 
+  // Get list of doctors from allUsers for the booking form
+  const doctors = allUsers.filter((u) => u.role === "doctor");
+
   const [form, setForm] = useState({
     patientId: "",
     patientName: "",
-    doctorId: "u2",
-    doctorName: "Dr. Sarah Wilson",
+    doctorId: "",
+    doctorName: "",
     date: today,
     time: "09:00",
     status: "Pending" as Appointment["status"],
@@ -61,11 +64,43 @@ export default function Appointments() {
     setForm({ ...form, patientId, patientName: p?.name || "" });
   };
 
+  const handleDoctorSelect = (doctorUid: string) => {
+    const d = doctors.find((doc) => doc.uid === doctorUid);
+    setForm({ ...form, doctorId: doctorUid, doctorName: d?.name || "" });
+  };
+
+  const openModal = () => {
+    // If the current user is a doctor, auto-select themselves
+    if (user?.role === "doctor") {
+      setForm({
+        patientId: "",
+        patientName: "",
+        doctorId: user.uid,
+        doctorName: user.name,
+        date: today,
+        time: "09:00",
+        status: "Pending",
+        notes: "",
+      });
+    } else {
+      setForm({
+        patientId: "",
+        patientName: "",
+        doctorId: doctors.length > 0 ? doctors[0].uid : "",
+        doctorName: doctors.length > 0 ? doctors[0].name : "",
+        date: today,
+        time: "09:00",
+        status: "Pending",
+        notes: "",
+      });
+    }
+    setShowModal(true);
+  };
+
   const handleSave = () => {
-    if (!form.patientName.trim() || !form.date || !form.time) return;
+    if (!form.patientName.trim() || !form.date || !form.time || !form.doctorName.trim()) return;
     addAppointment(form);
     setShowModal(false);
-    setForm({ patientId: "", patientName: "", doctorId: "u2", doctorName: "Dr. Sarah Wilson", date: today, time: "09:00", status: "Pending", notes: "" });
   };
 
   const updateStatus = (id: string, status: Appointment["status"]) => {
@@ -103,7 +138,7 @@ export default function Appointments() {
         </div>
         {canBook && (
           <button
-            onClick={() => setShowModal(true)}
+            onClick={openModal}
             className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700 transition"
           >
             <Plus className="h-4 w-4" /> Book Appointment
@@ -248,9 +283,22 @@ export default function Appointments() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Doctor</label>
-                <input value={form.doctorName} readOnly
-                  className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600" />
+                <label className="block text-sm font-medium text-gray-700 mb-1">Doctor *</label>
+                {user?.role === "doctor" ? (
+                  <input value={form.doctorName} readOnly
+                    className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600" />
+                ) : (
+                  <select
+                    value={form.doctorId}
+                    onChange={(e) => handleDoctorSelect(e.target.value)}
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                  >
+                    {doctors.length === 0 && <option value="">No doctors registered yet</option>}
+                    {doctors.map((d) => (
+                      <option key={d.uid} value={d.uid}>{d.name}</option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -277,7 +325,7 @@ export default function Appointments() {
             </div>
             <div className="flex items-center justify-end gap-3 border-t border-gray-100 px-6 py-4">
               <button onClick={() => setShowModal(false)} className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 transition">Cancel</button>
-              <button onClick={handleSave} disabled={!form.patientName}
+              <button onClick={handleSave} disabled={!form.patientName || !form.doctorName}
                 className="rounded-lg bg-teal-600 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-700 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
                 Book Appointment
               </button>

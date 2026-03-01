@@ -1,4 +1,14 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { db } from "../firebase/config";
+import { useAuth } from "./AuthContext";
+import {
+  collection,
+  onSnapshot,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  doc,
+} from "firebase/firestore";
 import type { UserRole } from "./AuthContext";
 
 // ── Types ──────────────────────────────────────────────────
@@ -77,129 +87,123 @@ interface DataContextType {
 
 const DataContext = createContext<DataContextType | null>(null);
 
-// ── Helpers ────────────────────────────────────────────────
-const today = new Date().toISOString().split("T")[0];
-const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
-const tomorrow = new Date(Date.now() + 86400000).toISOString().split("T")[0];
-const uid = () => `id_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-// ── Seed Data ──────────────────────────────────────────────
-const SEED_PATIENTS: Patient[] = [
-  { id: "p1", name: "John Smith", age: 45, gender: "Male", phone: "555-0101", email: "patient@clinic.com", address: "123 Oak Street, Springfield", history: "Type 2 Diabetes (diagnosed 2019), Hypertension. Regular medication: Metformin 500mg, Lisinopril 10mg.", createdAt: "2024-12-01" },
-  { id: "p2", name: "Jane Doe", age: 32, gender: "Female", phone: "555-0102", email: "jane@example.com", address: "456 Maple Ave, Springfield", history: "Mild persistent asthma. Uses albuterol inhaler as needed.", createdAt: "2024-12-05" },
-  { id: "p3", name: "Robert Johnson", age: 58, gender: "Male", phone: "555-0103", email: "robert@example.com", address: "789 Pine Rd, Springfield", history: "Osteoarthritis in both knees. Previous knee surgery (2021).", createdAt: "2024-12-10" },
-  { id: "p4", name: "Mary Williams", age: 28, gender: "Female", phone: "555-0104", email: "mary@example.com", address: "321 Elm St, Springfield", history: "Seasonal allergies. No chronic conditions.", createdAt: "2025-01-03" },
-  { id: "p5", name: "James Brown", age: 65, gender: "Male", phone: "555-0105", email: "james@example.com", address: "654 Cedar Ln, Springfield", history: "Coronary artery disease, mild heart failure (NYHA Class II). Stent placement 2022.", createdAt: "2025-01-08" },
-];
-
-const SEED_APPOINTMENTS: Appointment[] = [
-  { id: "a1", patientId: "p1", patientName: "John Smith", doctorId: "u2", doctorName: "Dr. Sarah Wilson", date: today, time: "10:00", status: "Confirmed", notes: "Follow-up for diabetes management", createdAt: today },
-  { id: "a2", patientId: "p2", patientName: "Jane Doe", doctorId: "u2", doctorName: "Dr. Sarah Wilson", date: today, time: "11:30", status: "Pending", notes: "Asthma checkup", createdAt: today },
-  { id: "a3", patientId: "p3", patientName: "Robert Johnson", doctorId: "u2", doctorName: "Dr. Sarah Wilson", date: tomorrow, time: "09:00", status: "Pending", notes: "Knee pain evaluation", createdAt: today },
-  { id: "a4", patientId: "p4", patientName: "Mary Williams", doctorId: "u2", doctorName: "Dr. Sarah Wilson", date: yesterday, time: "14:00", status: "Completed", notes: "Allergy medication review", createdAt: yesterday },
-  { id: "a5", patientId: "p5", patientName: "James Brown", doctorId: "u2", doctorName: "Dr. Sarah Wilson", date: tomorrow, time: "11:00", status: "Confirmed", notes: "Cardiac follow-up", createdAt: today },
-];
-
-const SEED_PRESCRIPTIONS: Prescription[] = [
-  {
-    id: "rx1", patientId: "p1", patientName: "John Smith", doctorId: "u2", doctorName: "Dr. Sarah Wilson",
-    date: yesterday, diagnosis: "Type 2 Diabetes Mellitus, Essential Hypertension",
-    medicines: [
-      { name: "Metformin", dosage: "500mg", frequency: "Twice daily", duration: "3 months" },
-      { name: "Lisinopril", dosage: "10mg", frequency: "Once daily", duration: "3 months" },
-      { name: "Aspirin", dosage: "81mg", frequency: "Once daily", duration: "3 months" },
-    ],
-    notes: "Monitor blood sugar levels daily. Follow-up in 3 months. Low-sodium diet recommended.", createdAt: yesterday,
-  },
-  {
-    id: "rx2", patientId: "p4", patientName: "Mary Williams", doctorId: "u2", doctorName: "Dr. Sarah Wilson",
-    date: yesterday, diagnosis: "Seasonal Allergic Rhinitis",
-    medicines: [
-      { name: "Cetirizine", dosage: "10mg", frequency: "Once daily", duration: "1 month" },
-      { name: "Fluticasone Nasal Spray", dosage: "50mcg", frequency: "2 sprays each nostril daily", duration: "1 month" },
-    ],
-    notes: "Avoid known allergens. Return if symptoms worsen.", createdAt: yesterday,
-  },
-  {
-    id: "rx3", patientId: "p3", patientName: "Robert Johnson", doctorId: "u2", doctorName: "Dr. Sarah Wilson",
-    date: today, diagnosis: "Osteoarthritis - Bilateral Knees",
-    medicines: [
-      { name: "Celecoxib", dosage: "200mg", frequency: "Once daily", duration: "2 months" },
-      { name: "Glucosamine Sulfate", dosage: "1500mg", frequency: "Once daily", duration: "3 months" },
-    ],
-    notes: "Physical therapy recommended 2x/week. Apply ice packs for pain relief.", createdAt: today,
-  },
-];
-
-const SEED_USERS: UserRecord[] = [
-  { uid: "u1", email: "admin@clinic.com", name: "Dr. Admin", role: "admin", createdAt: "2024-11-01" },
-  { uid: "u2", email: "doctor@clinic.com", name: "Dr. Sarah Wilson", role: "doctor", createdAt: "2024-11-01" },
-  { uid: "u3", email: "receptionist@clinic.com", name: "Emily Johnson", role: "receptionist", createdAt: "2024-11-15" },
-  { uid: "u4", email: "patient@clinic.com", name: "John Smith", role: "patient", createdAt: "2024-12-01" },
-];
-
-// ── Persistence helpers ────────────────────────────────────
-function load<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(`clinicflow_${key}`);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-function save<T>(key: string, data: T) {
-  localStorage.setItem(`clinicflow_${key}`, JSON.stringify(data));
-}
-
 // ── Provider ───────────────────────────────────────────────
 export function DataProvider({ children }: { children: ReactNode }) {
-  const [patients, setPatients] = useState<Patient[]>(() => load("patients", SEED_PATIENTS));
-  const [appointments, setAppointments] = useState<Appointment[]>(() => load("appointments", SEED_APPOINTMENTS));
-  const [prescriptions, setPrescriptions] = useState<Prescription[]>(() => load("prescriptions", SEED_PRESCRIPTIONS));
-  const [allUsers, setAllUsers] = useState<UserRecord[]>(() => load("users", SEED_USERS));
+  const { user } = useAuth();
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
+  const [allUsers, setAllUsers] = useState<UserRecord[]>([]);
 
-  // Auto-persist
-  useEffect(() => { save("patients", patients); }, [patients]);
-  useEffect(() => { save("appointments", appointments); }, [appointments]);
-  useEffect(() => { save("prescriptions", prescriptions); }, [prescriptions]);
-  useEffect(() => { save("users", allUsers); }, [allUsers]);
+  // ── Firestore Real-Time Listeners (only when authenticated) ──
+  useEffect(() => {
+    // Don't start listeners if user is not logged in
+    if (!user) {
+      setPatients([]);
+      setAppointments([]);
+      setPrescriptions([]);
+      setAllUsers([]);
+      return;
+    }
+
+    const unsubs: (() => void)[] = [];
+
+    // Patients collection
+    unsubs.push(
+      onSnapshot(
+        collection(db, "patients"),
+        (snap) => {
+          const data = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Patient));
+          setPatients(data);
+        },
+        (error) => console.error("Error fetching patients:", error)
+      )
+    );
+
+    // Appointments collection
+    unsubs.push(
+      onSnapshot(
+        collection(db, "appointments"),
+        (snap) => {
+          const data = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Appointment));
+          setAppointments(data);
+        },
+        (error) => console.error("Error fetching appointments:", error)
+      )
+    );
+
+    // Prescriptions collection
+    unsubs.push(
+      onSnapshot(
+        collection(db, "prescriptions"),
+        (snap) => {
+          const data = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Prescription));
+          setPrescriptions(data);
+        },
+        (error) => console.error("Error fetching prescriptions:", error)
+      )
+    );
+
+    // Users collection
+    unsubs.push(
+      onSnapshot(
+        collection(db, "users"),
+        (snap) => {
+          const data = snap.docs.map((d) => ({ uid: d.id, ...d.data() } as UserRecord));
+          setAllUsers(data);
+        },
+        (error) => console.error("Error fetching users:", error)
+      )
+    );
+
+    return () => unsubs.forEach((u) => u());
+  }, [user]);
 
   // ── Patient CRUD ─────────────────────────────────────────
-  const addPatient = (p: Omit<Patient, "id" | "createdAt">) => {
-    setPatients((prev) => [...prev, { ...p, id: uid(), createdAt: today }]);
+  const addPatient = async (p: Omit<Patient, "id" | "createdAt">) => {
+    await addDoc(collection(db, "patients"), {
+      ...p,
+      createdAt: new Date().toISOString().split("T")[0],
+    });
   };
-  const updatePatient = (id: string, data: Partial<Patient>) => {
-    setPatients((prev) => prev.map((p) => (p.id === id ? { ...p, ...data } : p)));
+  const updatePatient = async (id: string, data: Partial<Patient>) => {
+    await updateDoc(doc(db, "patients", id), data);
   };
-  const deletePatient = (id: string) => {
-    setPatients((prev) => prev.filter((p) => p.id !== id));
+  const deletePatient = async (id: string) => {
+    await deleteDoc(doc(db, "patients", id));
   };
 
   // ── Appointment CRUD ─────────────────────────────────────
-  const addAppointment = (a: Omit<Appointment, "id" | "createdAt">) => {
-    setAppointments((prev) => [...prev, { ...a, id: uid(), createdAt: today }]);
+  const addAppointment = async (a: Omit<Appointment, "id" | "createdAt">) => {
+    await addDoc(collection(db, "appointments"), {
+      ...a,
+      createdAt: new Date().toISOString().split("T")[0],
+    });
   };
-  const updateAppointment = (id: string, data: Partial<Appointment>) => {
-    setAppointments((prev) => prev.map((a) => (a.id === id ? { ...a, ...data } : a)));
+  const updateAppointment = async (id: string, data: Partial<Appointment>) => {
+    await updateDoc(doc(db, "appointments", id), data);
   };
-  const deleteAppointment = (id: string) => {
-    setAppointments((prev) => prev.filter((a) => a.id !== id));
+  const deleteAppointment = async (id: string) => {
+    await deleteDoc(doc(db, "appointments", id));
   };
 
   // ── Prescription CRUD ────────────────────────────────────
-  const addPrescription = (p: Omit<Prescription, "id" | "createdAt">) => {
-    setPrescriptions((prev) => [...prev, { ...p, id: uid(), createdAt: today }]);
+  const addPrescription = async (p: Omit<Prescription, "id" | "createdAt">) => {
+    await addDoc(collection(db, "prescriptions"), {
+      ...p,
+      createdAt: new Date().toISOString().split("T")[0],
+    });
   };
-  const updatePrescription = (id: string, data: Partial<Prescription>) => {
-    setPrescriptions((prev) => prev.map((p) => (p.id === id ? { ...p, ...data } : p)));
+  const updatePrescription = async (id: string, data: Partial<Prescription>) => {
+    await updateDoc(doc(db, "prescriptions", id), data);
   };
-  const deletePrescription = (id: string) => {
-    setPrescriptions((prev) => prev.filter((p) => p.id !== id));
+  const deletePrescription = async (id: string) => {
+    await deleteDoc(doc(db, "prescriptions", id));
   };
 
   // ── User management ──────────────────────────────────────
-  const updateUserRole = (targetUid: string, role: UserRole) => {
-    setAllUsers((prev) => prev.map((u) => (u.uid === targetUid ? { ...u, role } : u)));
+  const updateUserRole = async (targetUid: string, role: UserRole) => {
+    await updateDoc(doc(db, "users", targetUid), { role });
   };
 
   return (

@@ -188,11 +188,11 @@ export default function Dashboard() {
             )}
           </div>
 
-          {/* Demo mode notice */}
-          <div className="mx-4 mb-4 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3">
-            <p className="text-xs font-semibold text-amber-800">🎯 Demo Mode Active</p>
-            <p className="text-[11px] text-amber-600 mt-0.5">
-              Using local storage. Connect Firebase for production use.
+          {/* Firebase Connected */}
+          <div className="mx-4 mb-4 rounded-lg bg-green-50 border border-green-200 px-4 py-3">
+            <p className="text-xs font-semibold text-green-800">🔥 Firebase Connected</p>
+            <p className="text-[11px] text-green-600 mt-0.5">
+              Live data synced with Cloud Firestore in real-time.
             </p>
           </div>
         </div>

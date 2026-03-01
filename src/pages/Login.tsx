@@ -3,13 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Heart, Mail, Lock, AlertCircle, ArrowRight } from "lucide-react";
 
-const DEMO_ACCOUNTS = [
-  { email: "admin@clinic.com", password: "admin123", label: "Admin", color: "bg-purple-100 text-purple-700 border-purple-200" },
-  { email: "doctor@clinic.com", password: "doctor123", label: "Doctor", color: "bg-teal-100 text-teal-700 border-teal-200" },
-  { email: "receptionist@clinic.com", password: "rec123", label: "Receptionist", color: "bg-blue-100 text-blue-700 border-blue-200" },
-  { email: "patient@clinic.com", password: "patient123", label: "Patient", color: "bg-emerald-100 text-emerald-700 border-emerald-200" },
-];
-
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -20,21 +13,6 @@ export default function Login() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-    setLoading(true);
-    try {
-      await login(email, password);
-      navigate("/dashboard");
-    } catch (err: any) {
-      setError(err.message || "Login failed");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const quickLogin = async (email: string, password: string) => {
-    setEmail(email);
-    setPassword(password);
     setError("");
     setLoading(true);
     try {
@@ -155,22 +133,31 @@ export default function Login() {
             <Link to="/signup" className="font-medium text-teal-600 hover:text-teal-700">Create account</Link>
           </p>
 
-          {/* ── Demo Credentials ─────────────────────────────── */}
+          {/* ── Info Box ─────────────────────────────── */}
           <div className="mt-8 rounded-xl border border-gray-200 bg-white p-4">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Quick Demo Access</p>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  onClick={() => quickLogin(acc.email, acc.password)}
-                  disabled={loading}
-                  className={`rounded-lg border px-3 py-2 text-xs font-medium transition hover:shadow-sm active:scale-[0.98] disabled:opacity-50 ${acc.color}`}
-                >
-                  {acc.label}
-                </button>
-              ))}
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Getting Started</p>
+            <p className="text-sm text-gray-600 leading-relaxed">
+              Create an account using the <Link to="/signup" className="font-medium text-teal-600 hover:text-teal-700">Sign Up</Link> page.
+              Choose your role (<strong>Admin</strong>, <strong>Doctor</strong>, <strong>Receptionist</strong>, or <strong>Patient</strong>) during registration.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-purple-50 border border-purple-100 px-3 py-2">
+                <p className="text-xs font-semibold text-purple-700">Admin</p>
+                <p className="text-[10px] text-purple-500">Full system access</p>
+              </div>
+              <div className="rounded-lg bg-teal-50 border border-teal-100 px-3 py-2">
+                <p className="text-xs font-semibold text-teal-700">Doctor</p>
+                <p className="text-[10px] text-teal-500">Patients & Prescriptions</p>
+              </div>
+              <div className="rounded-lg bg-blue-50 border border-blue-100 px-3 py-2">
+                <p className="text-xs font-semibold text-blue-700">Receptionist</p>
+                <p className="text-[10px] text-blue-500">Appointments & Patients</p>
+              </div>
+              <div className="rounded-lg bg-emerald-50 border border-emerald-100 px-3 py-2">
+                <p className="text-xs font-semibold text-emerald-700">Patient</p>
+                <p className="text-[10px] text-emerald-500">View appointments & Rx</p>
+              </div>
             </div>
-            <p className="mt-3 text-[11px] text-gray-400 text-center">Click a role to instantly sign in with demo credentials</p>
           </div>
         </div>
       </div>

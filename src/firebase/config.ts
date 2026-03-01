@@ -2,16 +2,6 @@
 // Firebase Configuration for ClinicFlow SaaS
 // ============================================================
 //
-// DEMO MODE: The app currently runs in demo mode with localStorage.
-//
-// To connect to real Firebase:
-// 1. Create a Firebase project at https://console.firebase.google.com
-// 2. Enable Authentication → Email/Password sign-in
-// 3. Create a Cloud Firestore database
-// 4. Replace the placeholder config below with your credentials
-// 5. Run: npm install firebase
-// 6. Set DEMO_MODE to false and uncomment the Firebase imports below
-//
 // Firestore Collections Structure:
 // ─────────────────────────────────
 // users/{uid}          → { email, name, role, createdAt }
@@ -21,27 +11,22 @@
 //
 // ============================================================
 
-export const DEMO_MODE = true;
+import { initializeApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
 
-export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY_HERE",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID",
+const firebaseConfig = {
+  apiKey: "AIzaSyATU5-K1flEhNaTFUBKGvAol7Wb-X_X0nk",
+  authDomain: "clinic-flow-dashboard.firebaseapp.com",
+  projectId: "clinic-flow-dashboard",
+  storageBucket: "clinic-flow-dashboard.firebasestorage.app",
+  messagingSenderId: "578470623372",
+  appId: "1:578470623372:web:a6331aaa4fadb345cfa3a9",
+  measurementId: "G-1BSTP7416B",
 };
 
-// ============================================================
-// When DEMO_MODE is false, uncomment these lines:
-// ============================================================
-//
-// import { initializeApp } from 'firebase/app';
-// import { getAuth } from 'firebase/auth';
-// import { getFirestore } from 'firebase/firestore';
-//
-// const app = initializeApp(firebaseConfig);
-// export const auth = getAuth(app);
-// export const db = getFirestore(app);
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
 
 export default firebaseConfig;
